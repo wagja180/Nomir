@@ -66,22 +66,24 @@ def optimize(cfg: dict, syms: list[str], tfs: list[str]) -> None:
     print("\n✅ = معامل ربح ≥ 1.2 وتراجع أقل من 20%. احذر: أفضل نتيجة من عدة تجارب قد تكون صدفة.")
 
 
-def market_report(cfg: dict, syms: list[str], tf: str) -> None:
-    """حالة كل زوج الآن حتى لو لم توجد إشارة."""
+def market_text(cfg: dict, syms: list[str], tf: str) -> str:
+    """حالة كل زوج الآن حتى لو لم توجد إشارة (نص جاهز للطباعة أو تيليجرام)."""
+    lines: list[str] = []
+    out = lines.append
     from . import symbols as sy
     from .candles import fmt_time
     provider = make_provider(cfg.get("data", {}))
     strat = TrendMomentumStrategy(cfg.get("strategy"))
     p = strat.p
-    print(f"📊 حالة السوق — الإطار {tf}")
+    out(f"📊 حالة السوق — الإطار {tf}")
     for sym in syms:
         try:
             c = provider.candles(sym, tf, 600)
         except Exception as e:
-            print(f"\n{sym}: تعذّر جلب الأسعار ({e})")
+            out(f"\n{sym}: تعذّر جلب الأسعار ({e})")
             continue
         if len(c) < p["ema_slow"] + 2:
-            print(f"\n{sym}: بيانات غير كافية")
+            out(f"\n{sym}: بيانات غير كافية")
             continue
         d = strat.prepare(c)
         i = len(d) - 1
@@ -93,12 +95,12 @@ def market_report(cfg: dict, syms: list[str], tf: str) -> None:
         trend = "صاعد ▲" if up else "هابط ▼" if down else "عرضي ↔"
         htf = d.htf[i]
         htf_ok = (up and htf > 0) or (down and htf < 0)
-        print(f"\n{sy.normalize(sym)}  {px:.{digits}f}   ({chg:+.2f}% آخر 6 شموع)   {fmt_time(c[-1].time)} UTC")
-        print(f"  الاتجاه: {trend}   RSI {d.rsi[i]:.0f}   ADX {d.adx[i]:.0f}"
+        out(f"\n{sy.normalize(sym)}  {px:.{digits}f}   ({chg:+.2f}% آخر 6 شموع)   {fmt_time(c[-1].time)} UTC")
+        out(f"  الاتجاه: {trend}   RSI {d.rsi[i]:.0f}   ADX {d.adx[i]:.0f}"
               f"   H4 {'يؤكد ✅' if htf_ok else 'لا يؤكد'}")
         sig = strat.signal_at(d, i, sym)
         if sig:
-            print(f"  🎯 إشارة {'شراء' if sig.side == 'BUY' else 'بيع'} الآن! القوة {sig.score:.0f} — "
+            out(f"  🎯 إشارة {'شراء' if sig.side == 'BUY' else 'بيع'} الآن! القوة {sig.score:.0f} — "
                   f"وقف {sig.stop_loss:.{digits}f} هدف {sig.take_profit:.{digits}f}")
             continue
         need = []
@@ -109,7 +111,12 @@ def market_report(cfg: dict, syms: list[str], tf: str) -> None:
                 need.append(f"قوة اتجاه أعلى (ADX ≥ {p['adx_min']})")
             need.append("زناد دخول: تقاطع MACD أو ارتداد RSI " +
                         ("فوق " + str(p["rsi_pullback"]) if up else "تحت " + str(100 - p["rsi_pullback"])))
-        print("  ⏳ لا إشارة الآن. ينقص: " + "، ".join(need))
+        out("  ⏳ لا إشارة الآن. ينقص: " + "، ".join(need))
+    return "\n".join(lines)
+
+
+def market_report(cfg: dict, syms: list[str], tf: str) -> None:
+    print(market_text(cfg, syms, tf))
 
 
 def test_telegram() -> None:

@@ -169,11 +169,53 @@ class ForexBot:
             self._trades_today += 1
             self.notifier.send("📌 صفقة جديدة\n" + format_signal(sig, units))
 
+    def daily_report(self) -> str:
+        from .cli import market_text
+        lines = ["☀️ التقرير اليومي — البوت يعمل ✅", ""]
+        lines.append(market_text(self.cfg, self.cfg["symbols"], self.timeframe))
+        if self.broker is not None:
+            try:
+                bal = float(self.broker.balance)
+                opens = self.broker.open_positions()
+                lines += ["", f"💼 الرصيد التجريبي: {bal:,.2f} $   صفقات مفتوحة: {len(opens)}"]
+                for p in opens:
+                    lines.append(f"  {p.symbol} {'شراء' if p.side == 'BUY' else 'بيع'} دخول {p.entry:.5g} "
+                                 f"وقف {p.stop_loss:.5g} هدف {p.take_profit:.5g}")
+            except Exception as e:
+                log.warning("تعذّر جلب الرصيد: %s", e)
+        try:
+            self.news.refresh()
+            ev = [e for e in self.news.upcoming(24, "High")
+                  if e.currency in {c for s in self.cfg["symbols"] for c in symbols.split(s)} | {"USD"}]
+            if ev:
+                lines += ["", "🔥 أخبار قوية خلال 24 ساعة:"]
+                lines += [f"  {e.time:%a %H:%M} UTC  {e.currency}  {e.title}" for e in ev]
+        except Exception:
+            pass
+        return "\n".join(lines)
+
+    def maybe_daily_report(self) -> None:
+        """يرسل تقريراً مرة واحدة يومياً بعد الساعة المحددة (UTC)."""
+        hour = self.cfg.get("notify", {}).get("daily_report_hour_utc", 7)
+        if hour is None or hour < 0:
+            return
+        now = datetime.now(timezone.utc)
+        if now.hour < hour or getattr(self, "_last_report_day", None) == now.date():
+            return
+        self._last_report_day = now.date()
+        if now.weekday() >= 5:  # السبت والأحد: السوق مغلق
+            return
+        self.notifier.send(self.daily_report())
+
     def run(self) -> None:
         every = self.cfg.get("poll_seconds", 300)
         self.notifier.send(f"🤖 بدأ البوت (الوضع: {self.cfg.get('mode', 'paper')}) — "
                            f"يتتبع {', '.join(self.cfg['symbols'])}")
         while True:
+            try:
+                self.maybe_daily_report()
+            except Exception:
+                log.exception("خطأ في التقرير اليومي")
             try:
                 self.step()
             except KeyboardInterrupt:
